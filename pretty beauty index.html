@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pretty Beauty 美妝採買 ERP</title>
+  <style>
+    :root { --bg:#f7f5f8; --card:#fff; --ink:#1f1d24; --accent:#b84a7a; --line:#e5dce3; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif; background:var(--bg); color:var(--ink); }
+    header { background:var(--card); border-bottom:1px solid var(--line); padding:14px 20px; display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between; align-items:center; }
+    .brand h1 { margin:0; font-size:18px; }
+    .brand p { margin:2px 0 0; font-size:12px; color:#666; }
+    .wrap { max-width:1040px; margin:20px auto; padding:0 16px; display:grid; gap:16px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+    .row { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+    input, select, button { padding:9px 12px; border-radius:8px; border:1px solid #cfc4cd; font-size:14px; }
+    button { background:var(--accent); color:#fff; border:none; cursor:pointer; }
+    button.secondary { background:#eee; color:#222; }
+    table { width:100%; border-collapse:collapse; margin-top:12px; font-size:14px; }
+    th, td { border-bottom:1px solid var(--line); padding:8px; text-align:left; }
+    .tabs { display:flex; gap:8px; flex-wrap:wrap; }
+    .hidden { display:none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Pretty Beauty 美妝採買 ERP</h1>
+      <p>組長：吳井亞米｜組員：雷佳靜、黃媛鈺｜專案：pretty-beauty-b557c</p>
+    </div>
+    <div id="authStatus">尚未登入</div>
+  </header>
+
+  <main class="wrap">
+    <section id="authCard" class="card">
+      <h2>系統登入／註冊</h2>
+      <div class="row">
+        <input id="email" type="email" placeholder="電子郵件" />
+        <input id="password" type="password" placeholder="密碼（至少 6 碼）" />
+        <button id="btnLogin" type="button">登入</button>
+        <button id="btnRegister" type="button" class="secondary">註冊</button>
+      </div>
+    </section>
+
+    <section id="appCard" class="card hidden">
+      <div class="tabs">
+        <button type="button" data-col="suppliers">供應商主檔</button>
+        <button type="button" data-col="products" class="secondary">美妝品項</button>
+        <button type="button" data-col="purchase_orders" class="secondary">採購單</button>
+        <button id="btnLogout" type="button" class="secondary">登出</button>
+      </div>
+
+      <form id="dataForm" class="row">
+        <input id="docId" placeholder="編號（如 S001 / P001）" required />
+        <input id="docName" placeholder="名稱／品名／廠商" required />
+        <input id="docMeta" placeholder="規格或金額／備註" required />
+        <button type="submit">新增／更新</button>
+      </form>
+
+      <table>
+        <thead><tr><th>編號</th><th>名稱</th><th>備註</th><th>操作</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+    import { getFirestore, collection, doc, setDoc, getDocs, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    // 請從 Firebase 主控台「設定 > 專案設定」補齊完整設定
+    const firebaseConfig = {
+      apiKey: "請貼上_apiKey",
+      authDomain: "pretty-beauty-b557c.firebaseapp.com",
+      projectId: "pretty-beauty-b557c",
+      storageBucket: "pretty-beauty-b557c.firebasestorage.app",
+      messagingSenderId: "請貼上_messagingSenderId",
+      appId: "請貼上_appId"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    let currentCol = "suppliers";
+
+    const $ = (id) => document.getElementById(id);
+    const authCard = $("authCard"), appCard = $("appCard"), authStatus = $("authStatus");
+
+    $("btnLogin").onclick = () => signInWithEmailAndPassword(auth, $("email").value, $("password").value).catch(e => alert(e.message));
+    $("btnRegister").onclick = () => createUserWithEmailAndPassword(auth, $("email").value, $("password").value).catch(e => alert(e.message));
+    $("btnLogout").onclick = () => signOut(auth);
+
+    document.querySelectorAll("[data-col]").forEach(btn => {
+      btn.onclick = () => {
+        currentCol = btn.dataset.col;
+        document.querySelectorAll("[data-col]").forEach(b => b.classList.toggle("secondary", b !== btn));
+        loadRows();
+      };
+    });
+
+    $("dataForm").onsubmit = async (e) => {
+      e.preventDefault();
+      const id = $("docId").value.trim();
+      await setDoc(doc(db, currentCol, id), {
+        name: $("docName").value.trim(),
+        meta: $("docMeta").value.trim(),
+        updatedBy: auth.currentUser?.email || ""
+      });
+      e.target.reset();
+      loadRows();
+    };
+
+    async function loadRows() {
+      const snap = await getDocs(collection(db, currentCol));
+      const tbody = $("rows");
+      tbody.innerHTML = "";
+      snap.forEach(d => {
+        const x = d.data();
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td>${d.id}</td><td>${x.name ?? ""}</td><td>${x.meta ?? ""}</td><td><button type="button" class="secondary">刪除</button></td>`;
+        tr.querySelector("button").onclick = async () => { await deleteDoc(doc(db, currentCol, d.id)); loadRows(); };
+        tbody.appendChild(tr);
+      });
+    }
+
+    onAuthStateChanged(auth, (user) => {
+      if (user) {
+        authStatus.textContent = user.email;
+        authCard.classList.add("hidden");
+        appCard.classList.remove("hidden");
+        loadRows();
+      } else {
+        authStatus.textContent = "尚未登入";
+        authCard.classList.remove("hidden");
+        appCard.classList.add("hidden");
+      }
+    });
+  </script>
+</body>
+</html>
